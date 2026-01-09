@@ -1,0 +1,25 @@
+# FastAPI and server
+fastapi==0.104.1
+uvicorn[standard]==0.24.0
+pydantic==2.5.0
+pydantic-settings==2.1.0
+
+# SQLAlchemy and database
+sqlalchemy==2.0.23
+pyodbc==5.0.1
+
+# Async database support
+aioodbc==0.4.0
+
+# CORS support (included in FastAPI but explicit)
+python-multipart==0.0.6
+
+# Logging and utilities
+python-dotenv==1.0.0
+
+# Authentication and JWT
+PyJWT==2.8.0
+ldap3==2.9.1
+
+# Caching
+redis==5.0.1
