@@ -116,6 +116,7 @@ class FilterParser:
     @staticmethod
     def parse_loan_filters(
         customer_id: Optional[str] = None,
+        customer_msisdn: Optional[str] = None,
         status: Optional[str] = None,
         type: Optional[str] = None,
         date_from: Optional[str] = None,
@@ -150,6 +151,9 @@ class FilterParser:
         
         if customer_id:
             filters["customer_id"] = customer_id
+
+        if customer_msisdn:
+            filters["customer_msisdn"] = customer_msisdn
         
         if status:
             filters["status"] = status

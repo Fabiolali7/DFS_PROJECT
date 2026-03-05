@@ -6,13 +6,14 @@ import uvicorn
 import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi import Request
 from app.core.config import settings
 from app.db.connection import init_database, check_database_connection
 from app.middleware.cache_middleware import CacheMiddleware
 
 # Import routers - do this after app creation to avoid import-time errors
 try:
-    from app.api import customers, loans, auth
+    from app.api import customers, loans, auth, cache
     logger_import = logging.getLogger(__name__)
     logger_import.info("Successfully imported API routers")
 except Exception as e:
@@ -34,11 +35,32 @@ app = FastAPI(
     debug=settings.DEBUG
 )
 
+# Log every incoming request (helps diagnose "backend logs are static")
+@app.middleware("http")
+async def log_incoming_requests(request: Request, call_next):
+    logger = logging.getLogger("app.requests")
+    logger.info(
+        "Incoming request: %s %s (origin=%s)",
+        request.method,
+        request.url.path,
+        request.headers.get("origin"),
+    )
+    response = await call_next(request)
+    logger.info(
+        "Completed request: %s %s -> %s",
+        request.method,
+        request.url.path,
+        response.status_code,
+    )
+    return response
+
 # Configure CORS
+# This dashboard is commonly accessed from different local/network origins during development.
+# Allow all origins and headers. We keep allow_credentials=False (we use Bearer tokens, not cookies).
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origins,
-    allow_credentials=True,
+    allow_origins=["*"],
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -54,6 +76,7 @@ try:
     app.include_router(auth.auth_router)
     app.include_router(customers.router)
     app.include_router(loans.router)
+    app.include_router(cache.router)
     logger.info("API routers registered successfully")
 except Exception as e:
     logger.error(f"Failed to register API routers: {e}")
@@ -122,10 +145,20 @@ async def list_routes():
 
 
 if __name__ == "__main__":
+    """
+    Run the FastAPI application using uvicorn.
+    
+    When running with: python main.py
+    - Uses port 8008 automatically
+    
+    When running with: uvicorn main:app
+    - Must specify port: uvicorn main:app --host 0.0.0.0 --port 8008 --workers 4
+    - Otherwise defaults to port 8000
+    """
     uvicorn.run(
         "main:app",
         host="0.0.0.0",
-        port=8000,
+        port=8005,
         reload=settings.DEBUG,
         log_level=settings.LOG_LEVEL.lower()
     )

@@ -1,130 +1,144 @@
 /**
- * Filterable Charts Component
- * Wraps OverviewCharts with SmartFilter functionality
- * Refetches data from API when filters change
+ * Overview stats wrapper
+ * Loads dfs_data-derived statistics for the Overview page.
  */
-
-import React, { useState, useMemo } from 'react';
-import SmartFilter, { Filter } from '../molecules/SmartFilter';
+import React, { useEffect, useMemo, useState } from 'react';
 import { OverviewCharts } from './OverviewCharts';
-import { useCustomers, useLoans } from '../../hooks';
-import { useFilterConversion } from '../../hooks/useFilters';
+import { useCustomerStatistics } from '../../hooks';
 import { Loader2 } from 'lucide-react';
+import { getDisbursementTrend, getFeeSummary } from '../../services/customers.service';
 
 interface FilterableChartsProps {
-  // Optional: if not provided, will fetch data internally
-  initialCustomers?: any[];
-  initialLoans?: any[];
+  dateRange?: 'week' | '2week' | 'month' | 'year' | '';
 }
 
-export const FilterableCharts: React.FC<FilterableChartsProps> = () => {
-  const [filters, setFilters] = useState<Filter[]>([]);
-  
-  // Convert filters to API format
-  const apiFilters = useFilterConversion(filters);
-  
-  // Separate filters for customers and loans
-  const customerFilters = useMemo(() => {
-    const customerApiFilters: any = {};
-    if (apiFilters.gender) customerApiFilters.gender = apiFilters.gender;
-    if (apiFilters.status !== undefined && typeof apiFilters.status === 'number') {
-      customerApiFilters.status = apiFilters.status;
-    }
-    if (apiFilters.eligible_only) customerApiFilters.eligible_only = apiFilters.eligible_only;
-    if (apiFilters.age_min !== undefined) customerApiFilters.age_min = apiFilters.age_min;
-    if (apiFilters.age_max !== undefined) customerApiFilters.age_max = apiFilters.age_max;
-    if (apiFilters.date_from) customerApiFilters.date_from = apiFilters.date_from;
-    if (apiFilters.date_to) customerApiFilters.date_to = apiFilters.date_to;
-    return customerApiFilters;
-  }, [apiFilters]);
-  
-  const loanFilters = useMemo(() => {
-    const loanApiFilters: any = {};
-    if (apiFilters.status && typeof apiFilters.status === 'string') {
-      loanApiFilters.status = apiFilters.status;
-    }
-    if (apiFilters.type) loanApiFilters.type = apiFilters.type;
-    if (apiFilters.date_from) loanApiFilters.date_from = apiFilters.date_from;
-    if (apiFilters.date_to) loanApiFilters.date_to = apiFilters.date_to;
-    if (apiFilters.gender) loanApiFilters.gender = apiFilters.gender;
-    if (apiFilters.age_min !== undefined) loanApiFilters.age_min = apiFilters.age_min;
-    if (apiFilters.age_max !== undefined) loanApiFilters.age_max = apiFilters.age_max;
-    if (apiFilters.is_repeat !== undefined) loanApiFilters.is_repeat = apiFilters.is_repeat;
-    return loanApiFilters;
-  }, [apiFilters]);
-  
-  // Fetch data with filters
-  const { customers, isLoading: customersLoading, error: customersError } = useCustomers({
-    skip: 0,
-    limit: 1000,
-    filters: Object.keys(customerFilters).length > 0 ? customerFilters : undefined,
-    enabled: true,
-  });
-  
-  const { loans, isLoading: loansLoading, error: loansError } = useLoans({
-    skip: 0,
-    limit: 1000,
-    filters: Object.keys(loanFilters).length > 0 ? loanFilters : undefined,
-    enabled: true,
-  });
-  
-  const isLoading = customersLoading || loansLoading;
-  const hasError = customersError || loansError;
-  
-  const handleAddFilter = (filter: Filter) => {
-    setFilters(prev => [...prev, filter]);
-  };
-  
-  const handleRemoveFilter = (id: string) => {
-    setFilters(prev => prev.filter(f => f.id !== id));
-  };
-  
-  // Extract available options from data
-  const availableOptions = useMemo(() => {
-    const genders = Array.from(new Set([
-      ...customers.map(c => c.gender).filter(Boolean),
-    ]));
-    
-    const productTypes = Array.from(new Set(loans.map(l => l.type).filter(Boolean)));
-    const statuses = Array.from(new Set(loans.map(l => l.status).filter(Boolean)));
-    const customerStatuses = ['Opted In', 'Opted Out', 'Eligible', 'Ineligible'];
-    const ageGroups = ['18-25', '26-35', '36-45', '46-55', '56-65', '65+'];
-    
-    return {
-      genders: genders.length > 0 ? genders : undefined,
-      productTypes: productTypes.length > 0 ? productTypes : undefined,
-      statuses: statuses.length > 0 ? statuses : undefined,
-      customerStatuses,
-      ageGroups,
+const trendCache = new Map<string, Array<{ date: string; volume: number; value: number }>>();
+const feeCache = new Map<string, {
+  by_tenor: Array<{ label: string; customers: number; loans?: number; disbursed: number; earned: number; expected: number }>;
+  by_gender: Array<{ label: string; customers: number; loans?: number; disbursed: number; earned: number; expected: number }>;
+  by_province: Array<{ label: string; customers: number; loans?: number; disbursed: number; earned: number; expected: number }>;
+  by_age: Array<{ label: string; customers: number; loans?: number; disbursed: number; earned: number; expected: number }>;
+  payment_scenarios: Array<{ label: string; customers: number; loans?: number; repayment: number; repayment_percentage: number; earned: number }>;
+  test_table: Array<{ label: string; customers: number; loans?: number; repayment: number; repayment_percentage: number; earned: number }>;
+}>();
+
+export const FilterableCharts: React.FC<FilterableChartsProps> = ({ dateRange = '' }) => {
+  const statsFilters = useMemo(
+    () => ({
+      date_range: dateRange || undefined,
+    }),
+    [dateRange]
+  );
+  const { statistics, isLoading, isRefreshing, error } = useCustomerStatistics(true, statsFilters);
+  const [trendDateRange, setTrendDateRange] = useState<'week' | '2week' | 'month' | 'year' | ''>('week');
+  const trendFilters = useMemo(
+    () => ({
+      date_range: trendDateRange || undefined,
+    }),
+    [trendDateRange]
+  );
+  const [trendData, setTrendData] = useState<Array<{ date: string; volume: number; value: number }>>([]);
+  const [trendLoading, setTrendLoading] = useState(true);
+  const [trendError, setTrendError] = useState<string | null>(null);
+  const [feeSummary, setFeeSummary] = useState<{
+    by_tenor: Array<{ label: string; customers: number; loans?: number; disbursed: number; earned: number; expected: number }>;
+    by_gender: Array<{ label: string; customers: number; loans?: number; disbursed: number; earned: number; expected: number }>;
+    by_province: Array<{ label: string; customers: number; loans?: number; disbursed: number; earned: number; expected: number }>;
+    by_age: Array<{ label: string; customers: number; loans?: number; disbursed: number; earned: number; expected: number }>;
+    payment_scenarios: Array<{ label: string; customers: number; loans?: number; repayment: number; repayment_percentage: number; earned: number }>;
+    test_table: Array<{ label: string; customers: number; loans?: number; repayment: number; repayment_percentage: number; earned: number }>;
+  } | null>(null);
+  const [feeLoading, setFeeLoading] = useState(true);
+  const [feeError, setFeeError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const run = async () => {
+      try {
+        const trendKey = JSON.stringify(trendFilters);
+        const feeKey = JSON.stringify(statsFilters);
+        const cachedTrend = trendCache.get(trendKey);
+        const cachedFee = feeCache.get(feeKey);
+
+        if (cachedTrend) {
+          setTrendData(cachedTrend);
+          setTrendLoading(false);
+        } else {
+          setTrendLoading(trendData.length === 0);
+        }
+        if (cachedFee) {
+          setFeeSummary(cachedFee);
+          setFeeLoading(false);
+        } else {
+          setFeeLoading(!feeSummary);
+        }
+        setTrendError(null);
+        setFeeError(null);
+        const cache_bust = String(Date.now());
+        const [trend, fees] = await Promise.all([
+          getDisbursementTrend({ ...trendFilters, cache_bust }),
+          getFeeSummary({ ...statsFilters, cache_bust }),
+        ]);
+        const trendValue = trend || [];
+        const feeValue = fees || null;
+        trendCache.set(trendKey, trendValue);
+        if (feeValue) feeCache.set(feeKey, feeValue);
+        setTrendData(trendValue);
+        setFeeSummary(feeValue);
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : 'Failed to load charts';
+        setTrendError(msg);
+        setFeeError(msg);
+        // Keep last good data visible if refresh fails.
+      } finally {
+        setTrendLoading(false);
+        setFeeLoading(false);
+      }
     };
-  }, [customers, loans]);
-  
-  if (hasError) {
+    run();
+  }, [statsFilters, trendFilters]);
+
+  useEffect(() => {
+    if (dateRange) {
+      setTrendDateRange(dateRange);
+    }
+  }, [dateRange]);
+
+  if (error) {
     return (
-      <div className="flex flex-col items-center justify-center h-96 text-red-500">
-        <p>Error loading data: {customersError?.message || loansError?.message}</p>
+      <div className="flex flex-col items-center justify-center h-48 text-red-500">
+        <p>Error loading data: {error.message}</p>
       </div>
     );
   }
-  
-  return (
-    <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Dashboard Overview</h2>
-        <SmartFilter
-          filters={filters}
-          onAddFilter={handleAddFilter}
-          onRemoveFilter={handleRemoveFilter}
-          availableOptions={availableOptions}
-        />
+
+  if (isLoading && !statistics) {
+    return (
+      <div className="flex items-center justify-center h-48 text-slate-400">
+        <Loader2 className="animate-spin mr-2" size={20} />
+        Loading overview...
       </div>
-      <OverviewCharts 
-        customers={customers} 
-        loans={loans} 
-        customersLoading={customersLoading}
-        loansLoading={loansLoading}
+    );
+  }
+
+  return (
+    <div className="space-y-2">
+      {(trendError || feeError) && (
+        <div className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+          Refresh failed. Showing last loaded charts and tables.
+        </div>
+      )}
+      <OverviewCharts
+        statistics={statistics}
+        isLoading={isLoading && !statistics}
+        disbursementTrend={trendData}
+        disbursementTrendLoading={trendLoading}
+        disbursementTrendError={trendError && trendData.length === 0 ? trendError : null}
+        trendDateRange={trendDateRange}
+        onTrendDateRangeChange={setTrendDateRange}
+        feeSummary={feeSummary}
+        feeSummaryLoading={feeLoading}
+        feeSummaryError={feeError && !feeSummary ? feeError : null}
       />
     </div>
   );
 };
-

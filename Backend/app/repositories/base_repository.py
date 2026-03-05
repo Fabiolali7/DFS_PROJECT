@@ -78,7 +78,7 @@ class BaseRepository(Generic[ModelType]):
             # Default ordering by primary key for MSSQL compatibility
             # Try common primary key names
             default_order_attr = None
-            for pk_name in ['id', 'instrument_id', 'customer_id', 'loan_id']:
+            for pk_name in ['id', 'instrument_id', 'customer_id', 'loan_id', 'contract_id']:
                 if hasattr(self.model, pk_name):
                     default_order_attr = getattr(self.model, pk_name)
                     break

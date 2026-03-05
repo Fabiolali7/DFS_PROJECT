@@ -78,6 +78,8 @@ export const useFilterConversion = (filters: Filter[]) => {
             apiFilters.type = '14-Day';
           } else if (filter.value === ProductType.ThirtyDay) {
             apiFilters.type = '30-Day';
+          } else if (filter.value.toLowerCase?.() === 'none' || filter.value === 'None') {
+            apiFilters.type = 'None';
           }
           break;
           
@@ -87,8 +89,6 @@ export const useFilterConversion = (filters: Filter[]) => {
             apiFilters.status = 'open';
           } else if (filter.value === LoanStatus.Closed) {
             apiFilters.status = 'closed';
-          } else if (filter.value === LoanStatus.Defaulted) {
-            apiFilters.status = 'defaulted';
           }
           break;
           

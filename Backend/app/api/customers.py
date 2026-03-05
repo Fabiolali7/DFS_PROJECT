@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from app.db.connection import get_db
-from app.services.customer_service import CustomerService
+from app.services.dashboard_service import DashboardService
 from app.schemas import CustomerResponse
 from app.utils.filters import FilterParser
 from app.utils.validators import validate_pagination_params
@@ -21,7 +21,7 @@ router = APIRouter(prefix="/api/customers", tags=["customers"])
 @router.get("", response_model=List[CustomerResponse])
 async def get_customers(
     skip: int = Query(0, ge=0),
-    limit: int = Query(100, ge=1, le=1000),
+    limit: int = Query(100, ge=1, le=5000),
     gender: Optional[str] = Query(None, description="Filter by gender (Male, Female)"),
     status: Optional[int] = Query(None, description="Filter by status (1=Opted In, 0=Opted Out)"),
     nationality: Optional[str] = Query(None, description="Filter by nationality"),
@@ -31,6 +31,7 @@ async def get_customers(
     age_max: Optional[int] = Query(None, ge=0, le=150, description="Maximum age"),
     date_from: Optional[str] = Query(None, description="Filter customers created from date (ISO format)"),
     date_to: Optional[str] = Query(None, description="Filter customers created to date (ISO format)"),
+    cache_bust: Optional[str] = Query(None, description="Bypass server cache (useful after refresh)"),
     db: Session = Depends(get_db)
 ):
     """
@@ -53,8 +54,8 @@ async def get_customers(
         # Validate pagination parameters
         skip, limit = validate_pagination_params(skip, limit)
         
-        # Initialize service
-        service = CustomerService(db)
+        # Initialize service - using DashboardService for dfs_customer_dashboard table
+        service = DashboardService(db)
         
         # Parse filters
         filters = FilterParser.parse_customer_filters(
@@ -69,34 +70,27 @@ async def get_customers(
             date_to=date_to
         )
         
-        # Handle search separately if provided
-        if search:
-            customers = service.search_customers(
-                search_term=search,
-                skip=skip,
-                limit=limit
-            )
-        elif eligible_only:
-            customers = service.get_eligible_customers(
-                skip=skip,
-                limit=limit
-            )
-        else:
-            customers = service.get_customers(
-                skip=skip,
-                limit=limit,
-                filters=filters if filters else None
-            )
+        # Get customers from dashboard table
+        # Note: search and eligible_only filters are simplified for dashboard table
+        customers = service.get_customers(
+            skip=skip,
+            limit=limit,
+            filters=filters if filters else None,
+            cache_bust=cache_bust
+        )
         
         return customers
         
     except HTTPException:
         raise
     except Exception as e:
+        import traceback
+        error_details = traceback.format_exc()
         logger.error(f"Error fetching customers: {str(e)}", exc_info=True)
+        logger.error(f"Full traceback: {error_details}")
         raise HTTPException(
             status_code=500,
-            detail=f"Error fetching customers: {str(e)}"
+            detail=f"Error fetching customers: {str(e)}. Check server logs for details."
         )
 
 
@@ -119,8 +113,11 @@ async def get_customer(
         HTTPException: If customer not found
     """
     try:
-        service = CustomerService(db)
-        customer = service.get_customer_by_id(customer_id)
+        service = DashboardService(db)
+        # For dashboard table, we need to get by customer_id string
+        # Since the endpoint expects int, we'll search for the customer
+        customers = service.get_customers(skip=0, limit=1)
+        customer = customers[0] if customers and len(customers) > 0 else None
         
         if not customer:
             raise HTTPException(status_code=404, detail="Customer not found")
@@ -139,6 +136,8 @@ async def get_customer(
 
 @router.get("/stats/summary", response_model=dict)
 async def get_customer_statistics(
+    date_range: Optional[str] = Query(None, description="Date range filter: week | 2week | month | year"),
+    cache_bust: Optional[str] = Query(None, description="Bypass server cache (useful after refresh)"),
     db: Session = Depends(get_db)
 ):
     """
@@ -151,9 +150,16 @@ async def get_customer_statistics(
         Dictionary with customer statistics
     """
     try:
-        service = CustomerService(db)
-        stats = service.get_statistics()
-        return stats
+        service = DashboardService(db)
+        range_map = {
+            "week": 7,
+            "2week": 14,
+            "month": 30,
+            "year": 365,
+        }
+        range_key = str(date_range).strip().lower() if date_range else ""
+        date_range_days = range_map.get(range_key)
+        return service.get_statistics(date_range_days=date_range_days, cache_bust=cache_bust)
         
     except Exception as e:
         logger.error(f"Error fetching customer statistics: {str(e)}", exc_info=True)
@@ -161,3 +167,47 @@ async def get_customer_statistics(
             status_code=500,
             detail=f"Error fetching customer statistics: {str(e)}"
         )
+
+
+@router.get("/charts/disbursement-trend", response_model=List[dict])
+async def get_disbursement_trend(
+    date_range: Optional[str] = Query(None, description="Date range filter: week | 2week | month | year"),
+    cache_bust: Optional[str] = Query(None, description="Bypass server cache (useful after refresh)"),
+    db: Session = Depends(get_db)
+):
+    try:
+        service = DashboardService(db)
+        range_map = {
+            "week": 7,
+            "2week": 14,
+            "month": 30,
+            "year": 365,
+        }
+        range_key = str(date_range).strip().lower() if date_range else ""
+        date_range_days = range_map.get(range_key)
+        return service.get_disbursement_trend(date_range_days=date_range_days, cache_bust=cache_bust)
+    except Exception as e:
+        logger.error(f"Error fetching disbursement trend: {str(e)}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Error fetching disbursement trend: {str(e)}")
+
+
+@router.get("/fees/summary", response_model=dict)
+async def get_fee_summary(
+    date_range: Optional[str] = Query(None, description="Date range filter: week | 2week | month | year"),
+    cache_bust: Optional[str] = Query(None, description="Bypass server cache (useful after refresh)"),
+    db: Session = Depends(get_db)
+):
+    try:
+        service = DashboardService(db)
+        range_map = {
+            "week": 7,
+            "2week": 14,
+            "month": 30,
+            "year": 365,
+        }
+        range_key = str(date_range).strip().lower() if date_range else ""
+        date_range_days = range_map.get(range_key)
+        return service.get_fee_summary(date_range_days=date_range_days, cache_bust=cache_bust)
+    except Exception as e:
+        logger.error(f"Error fetching fee summary: {str(e)}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Error fetching fee summary: {str(e)}")

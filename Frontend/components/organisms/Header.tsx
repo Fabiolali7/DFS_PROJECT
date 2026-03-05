@@ -1,5 +1,5 @@
 import React from 'react';
-import { Moon, Sun, Bell, Search, User, Menu } from 'lucide-react';
+import { Moon, Sun, Bell, User, Menu } from 'lucide-react';
 import { Button } from '../atoms/Button';
 
 interface User {
@@ -18,9 +18,11 @@ interface HeaderProps {
   toggleDarkMode: () => void;
   activeTab: string;
   user: User | null;
+  onToggleSidebar: () => void;
+  filterComponent?: React.ReactNode;
 }
 
-export const Header: React.FC<HeaderProps> = ({ darkMode, toggleDarkMode, activeTab, user }) => {
+export const Header: React.FC<HeaderProps> = ({ darkMode, toggleDarkMode, activeTab, user, onToggleSidebar, filterComponent }) => {
   // Generate user initials
   const getInitials = (): string => {
     if (!user) return 'U';
@@ -65,21 +67,29 @@ export const Header: React.FC<HeaderProps> = ({ darkMode, toggleDarkMode, active
   return (
     <header className="sticky top-0 z-10 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700 px-6 py-4 flex items-center justify-between shadow-sm">
       <div className="flex items-center text-slate-500 dark:text-slate-400 text-sm">
-         <span className="md:hidden mr-4"><Menu /></span>
-         <span className="font-semibold text-slate-900 dark:text-white mr-2">DFS Dashboard</span>
-         <span className="mx-2 text-slate-300">/</span>
-         <span className="capitalize text-bk-blue font-medium">{activeTab}</span>
+         <button
+           type="button"
+           onClick={onToggleSidebar}
+           className="mr-4 p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+           aria-label="Toggle sidebar"
+         >
+           <Menu />
+         </button>
+         <span className="font-semibold text-slate-900 dark:text-white">DFS</span>
+         <img
+           src="/brand-logov.png"
+           alt="DFS Logo"
+           className="hidden md:block h-10 w-auto object-contain ml-3"
+         />
       </div>
 
-      <div className="flex items-center space-x-4">
-        <div className="hidden md:flex items-center bg-slate-100 dark:bg-slate-800 rounded-lg px-4 py-2 border border-slate-200 dark:border-slate-700 focus-within:ring-2 focus-within:ring-bk-blue/50 transition-all">
-          <Search size={18} className="text-slate-400" />
-          <input 
-            type="text" 
-            placeholder="Search..." 
-            className="bg-transparent border-none focus:ring-0 text-sm ml-2 text-slate-700 dark:text-slate-200 placeholder-slate-400 outline-none w-48"
-          />
-        </div>
+      <div className="flex items-center space-x-3">
+        {/* Filter placed before actions */}
+        {filterComponent && (
+          <div className="hidden md:block">
+            {filterComponent}
+          </div>
+        )}
 
         <button 
           onClick={toggleDarkMode}

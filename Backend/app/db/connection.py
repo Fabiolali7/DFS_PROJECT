@@ -17,6 +17,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker, Session
 
 from sqlalchemy.exc import SQLAlchemyError
+from fastapi import HTTPException
 
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 
@@ -240,9 +241,10 @@ def get_db() -> Generator[Session, None, None]:
     db = SessionLocal()
 
     try:
-
         yield db
-
+    except HTTPException:
+        # Re-raise HTTPException (authentication/authorization errors) without logging as DB error
+        raise
     except Exception as e:
         import traceback
         error_msg = str(e) if e else "Unknown error"

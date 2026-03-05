@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Card } from '../atoms/Card';
 import { Button } from '../atoms/Button';
 import { FormField } from '../molecules/FormField';
-import { Wallet, Loader2, AlertCircle, Clock } from 'lucide-react';
+import { Loader2, AlertCircle, Clock } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 
 interface LoginFormProps {
@@ -62,11 +62,12 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onLogin }) => {
     <div className="min-h-screen flex items-center justify-center bg-bk-light dark:bg-slate-900 p-4">
       <Card className="w-full max-w-md p-8 shadow-xl border-t-4 border-t-bk-blue">
         <div className="flex flex-col items-center mb-8">
-          <div className="bg-bk-yellow p-3 rounded-xl mb-4 shadow-lg">
-            <Wallet className="text-bk-navy w-8 h-8" />
+          <div className="mb-4 flex items-center justify-center">
+            <img src="/bk_logo.png" alt="Bank of Kigali Logo" className="w-8 h-8 object-contain" />
           </div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Welcome Back</h1>
-          <p className="text-slate-500 text-sm mt-1">Bank of Kigali DFS Dashboard</p>
+
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">SIGN IN</h1>
+          <p className="text-slate-500 text-sm mt-1">DFS</p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-6" noValidate>
@@ -119,7 +120,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onLogin }) => {
         </form>
         
         <div className="mt-6 text-center text-xs text-slate-400">
-          Protected by Bank of Kigali Security Protocols
+          Protected by DFS Security Protocols
         </div>
       </Card>
     </div>

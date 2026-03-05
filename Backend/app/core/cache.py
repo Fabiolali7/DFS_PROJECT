@@ -25,6 +25,7 @@ class CacheService:
         self._redis_client = None
         self._memory_cache = {}  # Fallback in-memory cache
         self._enabled = True
+        self._redis_checked = False
     
     def _get_redis_client(self):
         """
@@ -33,10 +34,18 @@ class CacheService:
         Returns:
             Redis client or None if not available
         """
-        if self._redis_client is None:
+        if self._redis_client is False:
+            return None
+
+        if self._redis_client is None and not self._redis_checked:
             try:
                 import redis
                 from app.core.config import settings
+
+                if not settings.REDIS_ENABLED:
+                    self._redis_client = False
+                    self._redis_checked = True
+                    return None
                 
                 self._redis_client = redis.Redis(
                     host=settings.REDIS_HOST,
@@ -44,15 +53,17 @@ class CacheService:
                     db=settings.REDIS_DB,
                     password=settings.REDIS_PASSWORD,
                     decode_responses=True,
-                    socket_connect_timeout=5,
-                    socket_timeout=5
+                    socket_connect_timeout=1,
+                    socket_timeout=1
                 )
                 # Test connection
                 self._redis_client.ping()
                 logger.info("Redis connection established")
             except Exception as e:
                 logger.warning(f"Redis not available, using in-memory cache: {e}")
-                self._redis_client = None
+                self._redis_client = False
+            finally:
+                self._redis_checked = True
         
         return self._redis_client
     

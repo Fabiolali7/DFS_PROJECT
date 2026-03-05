@@ -6,9 +6,13 @@
 import { apiClient } from '../lib/api-client';
 import { Loan, LoanStatus, ProductType } from '../types';
 
+// Use per-request cache busting when fresh data is needed.
+const cacheBust = () => String(Date.now());
+
 // Backend loan response type
 interface BackendLoan {
   instrument_id: number;
+  instrument_number: string | null;
   type: string | null;
   customer_id: string | null;
   amount: number | null;
@@ -22,6 +26,11 @@ interface BackendLoan {
   repaid_amount: number | null;
   is_rolled_over: boolean | null;
   is_repeat: boolean | null;
+  receipted_at: string | null;
+  credit_limit: number | null;
+  current_credit_limit: number | null;
+  customer_msisdn: string | null;
+  payment_scenario?: string | null;
 }
 
 interface LoanStatistics {
@@ -50,7 +59,7 @@ function transformLoan(backendLoan: BackendLoan): Loan {
   }
 
   // Map type string to enum
-  let type: ProductType = ProductType.SevenDay;
+  let type: ProductType | null = null;
   if (backendLoan.type) {
     if (backendLoan.type.includes('7') || backendLoan.type.toLowerCase().includes('seven')) {
       type = ProductType.SevenDay;
@@ -63,6 +72,7 @@ function transformLoan(backendLoan: BackendLoan): Loan {
 
   return {
     instrument_id: backendLoan.instrument_id,
+    instrument_number: backendLoan.instrument_number || null,
     type,
     customer_id: backendLoan.customer_id || '',
     amount: backendLoan.amount || 0,
@@ -70,12 +80,17 @@ function transformLoan(backendLoan: BackendLoan): Loan {
     duration: backendLoan.duration || 0,
     duration_unit: backendLoan.duration_unit || 'Days',
     status,
-    disbursed_at: backendLoan.disbursed_at || new Date().toISOString(),
-    initially_due_at: backendLoan.initially_due_at || new Date().toISOString(),
+    disbursed_at: backendLoan.disbursed_at || null,
+    initially_due_at: backendLoan.initially_due_at || null,
     balance: backendLoan.balance || 0,
     repaid_amount: backendLoan.repaid_amount || 0,
     is_rolled_over: backendLoan.is_rolled_over ?? false,
     is_repeat: backendLoan.is_repeat ?? false,
+    receipted_at: backendLoan.receipted_at || null,
+    credit_limit: backendLoan.credit_limit || null,
+    current_credit_limit: backendLoan.current_credit_limit || null,
+    customer_msisdn: backendLoan.customer_msisdn || null,
+    payment_scenario: backendLoan.payment_scenario || null,
   };
 }
 
@@ -87,6 +102,7 @@ export const getLoans = async (
   limit = 100,
   filters?: {
     customer_id?: string;
+    customer_msisdn?: string;
     status?: string;
     type?: string;
     date_from?: string;
@@ -99,10 +115,11 @@ export const getLoans = async (
     is_repeat?: boolean;
   }
 ): Promise<Loan[]> => {
-  const params: Record<string, string | number | boolean> = { skip, limit };
+  const params: Record<string, string | number | boolean> = { skip, limit, cache_bust: cacheBust() };
   
   if (filters) {
     if (filters.customer_id) params.customer_id = filters.customer_id;
+    if (filters.customer_msisdn) params.customer_msisdn = filters.customer_msisdn;
     if (filters.status) params.status = filters.status;
     if (filters.type) params.type = filters.type;
     if (filters.date_from) params.date_from = filters.date_from;
@@ -131,6 +148,6 @@ export const getLoan = async (loanId: number): Promise<Loan> => {
  * Get loan statistics
  */
 export const getLoanStatistics = async (): Promise<LoanStatistics> => {
-  return apiClient.get<LoanStatistics>('/api/loans/stats/summary');
+  return apiClient.get<LoanStatistics>('/api/loans/stats/summary', { cache_bust: cacheBust() });
 };
 

@@ -1,13 +1,23 @@
 """
 Repository for loan/instrument data access operations.
+DEPRECATED: This repository uses the old Instrument and Receipt models.
+All data should now come from dfs_customer_dashboard table via DashboardRepository.
+This file is kept for reference but should not be used.
 """
 
 from typing import List, Optional, Dict, Any
 from sqlalchemy.orm import Session
 from sqlalchemy import and_, or_, func
 from datetime import datetime
-from app.db.models import Instrument, Receipt
+# DEPRECATED: Instrument and Receipt models removed - use DFSCustomerDashboard instead
+# from app.db.models import Instrument, Receipt
 from .base_repository import BaseRepository
+
+# Placeholders to prevent import errors - this repository should not be used
+class Instrument:
+    pass
+class Receipt:
+    pass
 
 
 class LoanRepository(BaseRepository[Instrument]):

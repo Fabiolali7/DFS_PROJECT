@@ -1,12 +1,20 @@
 """
 Repository for customer data access operations.
+DEPRECATED: This repository uses the old Customer model from customers_view_augmented table.
+All data should now come from dfs_customer_dashboard table via DashboardRepository.
+This file is kept for reference but should not be used.
 """
 
 from typing import List, Optional, Dict, Any
 from sqlalchemy.orm import Session
 from sqlalchemy import and_, or_, func
-from app.db.models import Customer
+# DEPRECATED: Customer model removed - use DFSCustomerDashboard instead
+# from app.db.models import Customer
 from .base_repository import BaseRepository
+
+# Placeholder to prevent import errors - this repository should not be used
+class Customer:
+    pass
 
 
 class CustomerRepository(BaseRepository[Customer]):
@@ -206,10 +214,27 @@ class CustomerRepository(BaseRepository[Customer]):
         Uses precomputed is_eligible column if available.
         
         Returns:
-            Dictionary with customer statistics
+            Dictionary with customer statistics including:
+            - total_customers: Total count of all customers
+            - opted_in_customers: Customers with status = 1 (Opted In)
+            - opted_out_customers: Customers with status = 0 (Opted Out)
+            - eligible_customers: Customers eligible for loans
+            - ineligible_customers: Customers not eligible for loans
         """
+        # Total Customers: Count all records in customers_view_augmented
         total = self.db.query(func.count(Customer.id)).scalar() or 0
         
+        # Opted Out Customers: status = 0
+        opted_out = self.db.query(func.count(Customer.id)).filter(
+            Customer.status == 0
+        ).scalar() or 0
+        
+        # Opted In Customers: status = 1
+        opted_in = self.db.query(func.count(Customer.id)).filter(
+            Customer.status == 1
+        ).scalar() or 0
+        
+        # Eligible Customers: Using precomputed is_eligible column if available
         if hasattr(Customer, 'is_eligible'):
             # Use precomputed is_eligible column
             eligible = self.db.query(func.count(Customer.id)).filter(
@@ -227,6 +252,8 @@ class CustomerRepository(BaseRepository[Customer]):
         
         return {
             "total_customers": total,
+            "opted_in_customers": opted_in,
+            "opted_out_customers": opted_out,
             "eligible_customers": eligible,
             "ineligible_customers": total - eligible
         }

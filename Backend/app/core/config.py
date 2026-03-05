@@ -17,7 +17,11 @@ class Settings(BaseSettings):
     DEBUG: bool = True
     
     # Database settings
-    DATABASE_URL: str = "mssql+pyodbc://bk-pay:b9{OwX/^1[^8{rKs@10.24.37.99:1433/mtn_bok_dev1?driver=ODBC+Driver+17+for+SQL+Server"
+    # IMPORTANT: never hardcode credentials in git. Provide DATABASE_URL via env or Backend/.env.
+    DATABASE_URL: str = os.getenv(
+        "DATABASE_URL",
+        "mssql+pyodbc://<user>:<password>@<host>:1433/<db>?driver=ODBC+Driver+17+for+SQL+Server",
+    )
     
    # Redis settings
     REDIS_URL: str = "redis://localhost:6379/0"
@@ -30,21 +34,24 @@ class Settings(BaseSettings):
     CACHE_TTL_HIGH_CONFIDENCE_RECOMMENDATIONS: int = 57600  # 16 hours
     CACHE_TTL_SEARCH_RESULTS: int = 28800  # 8 hours
     
+    # Cache/Redis toggle
+    REDIS_ENABLED: bool = False
+    
     # JWT settings
-    SECRET_KEY: str = "your-secret-key-change-this-in-production"
+    SECRET_KEY: str = os.getenv("SECRET_KEY", "")
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440  # 24 hours
     
     # LDAP settings
-    LDAP_SERVER: str = "10.102.148.3"
-    LDAP_DOMAIN: str = "bk.local"
-    LDAP_USER: str = 'datamanagementai'
-    LDAP_PASSWORD: str = "Kigali2024@"
+    LDAP_SERVER: str = os.getenv("LDAP_SERVER", "")
+    LDAP_DOMAIN: str = os.getenv("LDAP_DOMAIN", "")
+    LDAP_USER: str = os.getenv("LDAP_USER", "")
+    LDAP_PASSWORD: str = os.getenv("LDAP_PASSWORD", "")
     LDAP_TIMEOUT: int = 10
-    LDAP_SEARCH_BASE: str = 'DC=bk,DC=local'
+    LDAP_SEARCH_BASE: str = os.getenv("LDAP_SEARCH_BASE", "")
     
     # CORS settings
-    ALLOWED_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001"
+    ALLOWED_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000,http://localhost:3003,http://127.0.0.1:3003"
     
     @property
     def cors_origins(self) -> list[str]:

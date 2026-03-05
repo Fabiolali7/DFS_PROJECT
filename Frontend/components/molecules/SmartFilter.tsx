@@ -222,13 +222,13 @@ const SmartFilter: React.FC<SmartFilterProps> = ({
         return availableOptions?.productTypes || [
           ProductType.SevenDay,
           ProductType.FourteenDay,
-          ProductType.ThirtyDay
+          ProductType.ThirtyDay,
+          'None'
         ];
       case 'Status':
         return availableOptions?.statuses || [
           LoanStatus.Open,
-          LoanStatus.Closed,
-          LoanStatus.Defaulted
+          LoanStatus.Closed
         ];
       case 'Customer Status':
         return availableOptions?.customerStatuses || [

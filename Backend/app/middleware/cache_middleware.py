@@ -35,6 +35,9 @@ class CacheMiddleware(BaseHTTPMiddleware):
     NO_CACHE_PATHS = [
         "/auth",
         "/health",
+        "/api/customers/charts",
+        "/api/customers/loans/over-period",
+        "/api/customers/stats/summary",
     ]
     
     def __init__(self, app, default_ttl: int = 300):
@@ -60,6 +63,15 @@ class CacheMiddleware(BaseHTTPMiddleware):
         """
         # Only cache GET requests
         if request.method != "GET":
+            return False
+
+        # Allow clients to bypass cache when they need fresh data
+        if "cache_bust" in request.query_params:
+            return False
+        cache_control = request.headers.get("cache-control", "").lower()
+        if "no-cache" in cache_control or "no-store" in cache_control:
+            return False
+        if request.headers.get("x-cache-bust"):
             return False
         
         path = request.url.path

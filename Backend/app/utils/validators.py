@@ -35,10 +35,10 @@ def validate_pagination_params(
             detail="limit must be >= 1"
         )
     
-    if limit > 1000:
+    if limit > 5000:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="limit must be <= 1000"
+            detail="limit must be <= 5000"
         )
     
     return skip, limit

@@ -3,12 +3,21 @@
  * Provides loading, error, and data states
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Loan } from '../types';
 import { getLoans, getLoan, getLoanStatistics } from '../services/loans.service';
 
+const loansCache = new Map<string, { data: Loan[]; ts: number }>();
+
+const stableStringify = (value: unknown) => {
+  if (!value || typeof value !== 'object') return JSON.stringify(value);
+  const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b));
+  return JSON.stringify(Object.fromEntries(entries));
+};
+
 export interface UseLoansFilters {
   customer_id?: string;
+  customer_msisdn?: string;
   status?: string;
   type?: string;
   date_from?: string;
@@ -37,26 +46,35 @@ interface UseLoansReturn {
 
 export const useLoans = (options: UseLoansOptions = {}): UseLoansReturn => {
   const { skip = 0, limit = 100, filters, enabled = true } = options;
-  const [loans, setLoans] = useState<Loan[]>([]);
-  const [isLoading, setIsLoading] = useState(enabled); // Start with loading if enabled
+  const cacheKey = useMemo(
+    () => `loans:${skip}:${limit}:${stableStringify(filters || {})}`,
+    [skip, limit, filters]
+  );
+  const cached = loansCache.get(cacheKey);
+  const [loans, setLoans] = useState<Loan[]>(cached?.data || []);
+  const [isLoading, setIsLoading] = useState(enabled && !cached); // Start with loading if enabled
   const [error, setError] = useState<Error | null>(null);
 
   const fetchLoans = useCallback(async () => {
     if (!enabled) return;
     
-    setIsLoading(true);
+    const existing = loansCache.get(cacheKey);
+    setIsLoading(!existing);
     setError(null);
     
     try {
       const data = await getLoans(skip, limit, filters);
+      loansCache.set(cacheKey, { data, ts: Date.now() });
       setLoans(data);
     } catch (err) {
       setError(err instanceof Error ? err : new Error('Failed to fetch loans'));
-      setLoans([]);
+      if (!existing) {
+        setLoans([]);
+      }
     } finally {
       setIsLoading(false);
     }
-  }, [skip, limit, filters, enabled]);
+  }, [skip, limit, filters, enabled, cacheKey]);
 
   useEffect(() => {
     fetchLoans();

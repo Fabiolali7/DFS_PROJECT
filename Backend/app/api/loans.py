@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from app.db.connection import get_db
-from app.services.loan_service import LoanService
+from app.services.dashboard_service import DashboardService
 from app.schemas import LoanResponse
 from app.utils.filters import FilterParser
 from app.utils.validators import validate_pagination_params
@@ -23,6 +23,7 @@ async def get_loans(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
     customer_id: Optional[str] = Query(None, description="Filter by customer ID"),
+    customer_msisdn: Optional[str] = Query(None, description="Filter by customer MSISDN"),
     status: Optional[str] = Query(None, description="Filter by loan status (open, closed, defaulted)"),
     type: Optional[str] = Query(None, description="Filter by loan type (7-Day, 14-Day, 30-Day)"),
     date_from: Optional[str] = Query(None, description="Filter loans from date (ISO format)"),
@@ -33,6 +34,7 @@ async def get_loans(
     age_min: Optional[int] = Query(None, ge=0, le=150, description="Filter by minimum customer age"),
     age_max: Optional[int] = Query(None, ge=0, le=150, description="Filter by maximum customer age"),
     is_repeat: Optional[bool] = Query(None, description="Filter by repeat loans (true) or first-time (false)"),
+    cache_bust: Optional[str] = Query(None, description="Bypass server cache (useful after refresh)"),
     db: Session = Depends(get_db)
 ):
     """
@@ -57,12 +59,13 @@ async def get_loans(
         # Validate pagination parameters
         skip, limit = validate_pagination_params(skip, limit)
         
-        # Initialize service
-        service = LoanService(db)
+        # Initialize service - using DashboardService for dfs_customer_dashboard table
+        service = DashboardService(db)
         
         # Parse filters
         filters = FilterParser.parse_loan_filters(
             customer_id=customer_id,
+            customer_msisdn=customer_msisdn,
             status=status,
             type=type,
             date_from=date_from,
@@ -75,30 +78,36 @@ async def get_loans(
             is_repeat=is_repeat
         )
         
-        # Get loans
-        if customer_id and not filters:
-            # Optimize for single customer query
-            loans = service.get_loans_by_customer_id(
-                customer_id=customer_id,
-                skip=skip,
-                limit=limit
-            )
-        else:
-            loans = service.get_loans(
-                skip=skip,
-                limit=limit,
-                filters=filters if filters else None
-            )
+        # Get loans from dashboard table
+        # Add customer_id to filters if provided
+        if customer_id and filters:
+            filters['customer_id'] = customer_id
+        elif customer_id:
+            filters = {'customer_id': customer_id}
+        if customer_msisdn and filters:
+            filters['customer_msisdn'] = customer_msisdn
+        elif customer_msisdn:
+            filters = {'customer_msisdn': customer_msisdn}
+        
+        loans = service.get_loans(
+            skip=skip,
+            limit=limit,
+            filters=filters if filters else None,
+            cache_bust=cache_bust
+        )
         
         return loans
         
     except HTTPException:
         raise
     except Exception as e:
+        import traceback
+        error_details = traceback.format_exc()
         logger.error(f"Error fetching loans: {str(e)}", exc_info=True)
+        logger.error(f"Full traceback: {error_details}")
         raise HTTPException(
             status_code=500,
-            detail=f"Error fetching loans: {str(e)}"
+            detail=f"Error fetching loans: {str(e)}. Check server logs for details."
         )
 
 
@@ -121,8 +130,11 @@ async def get_loan(
         HTTPException: If loan not found
     """
     try:
-        service = LoanService(db)
-        loan = service.get_loan_by_id(loan_id)
+        service = DashboardService(db)
+        # Get loan by contract_id (loan_id is converted from contract_id hash)
+        # We'll need to get all loans and find the one matching the hash
+        loans = service.get_loans(skip=0, limit=1000)
+        loan = next((l for l in loans if l.instrument_id == loan_id), None)
         
         if not loan:
             raise HTTPException(status_code=404, detail="Loan not found")
@@ -141,6 +153,7 @@ async def get_loan(
 
 @router.get("/stats/summary", response_model=dict)
 async def get_loan_statistics(
+    cache_bust: Optional[str] = Query(None, description="Bypass server cache (useful after refresh)"),
     db: Session = Depends(get_db)
 ):
     """
@@ -153,8 +166,8 @@ async def get_loan_statistics(
         Dictionary with loan statistics
     """
     try:
-        service = LoanService(db)
-        stats = service.get_statistics()
+        service = DashboardService(db)
+        stats = service.get_statistics(cache_bust=cache_bust)
         return stats
         
     except Exception as e:

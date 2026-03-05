@@ -1,5 +1,8 @@
 """
 Service for customer business logic.
+DEPRECATED: This service uses the old CustomerRepository from customers_view_augmented table.
+All data should now come from dfs_customer_dashboard table via DashboardService.
+This file is kept for reference but should not be used.
 """
 
 from typing import List, Optional, Dict, Any

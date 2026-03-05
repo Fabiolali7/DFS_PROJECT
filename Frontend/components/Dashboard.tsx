@@ -181,7 +181,7 @@ const Dashboard: React.FC<DashboardProps> = ({ customers, loans }) => {
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#94a3b8" opacity={0.3} />
                 <XAxis dataKey="name" stroke="#94a3b8" tick={{fontSize: 12}} />
-                <YAxis stroke="#94a3b8" tick={{fontSize: 12}} tickFormatter={(val) => `${val/1000}k`} />
+                <YAxis stroke="#94a3b8" tick={{fontSize: 12}} tickFormatter={(val) => `${val/1000}K`} />
                 <Tooltip 
                   contentStyle={{ backgroundColor: '#1e293b', borderColor: '#334155', color: '#fff' }}
                   itemStyle={{ color: '#fff' }}

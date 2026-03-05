@@ -1,0 +1,4 @@
+/* Intentionally minimal.
+   Tailwind is loaded via CDN in index.html.
+   Keeping this file prevents Vite build failures when referenced. */
+

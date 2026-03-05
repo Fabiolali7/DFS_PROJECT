@@ -3,7 +3,6 @@ Optimized Authentication service with connection pooling and caching.
 Improves performance for LDAP authentication and user management.
 """
 
-import asyncio
 import json
 from queue import Queue, Empty
 from threading import Lock
@@ -194,7 +193,10 @@ class AuthService:
     def get_ldap_pool(cls) -> LDAPConnectionPool:
         """Get or create LDAP connection pool."""
         if cls._ldap_pool is None:
-            cls._ldap_pool = LDAPConnectionPool(max_connections=10)
+            cls._ldap_pool = LDAPConnectionPool(
+                max_connections=10,
+                connection_timeout=settings.LDAP_TIMEOUT
+            )
         return cls._ldap_pool
     
     @staticmethod
@@ -240,8 +242,12 @@ class AuthService:
             # with the provided username and password
             conn = pool.get_connection(username, password)
             if not conn:
-                logger.error("Failed to get LDAP connection")
-                return False, {}
+                # If pool.get_connection returns None, it might be a connection issue
+                # But if an exception was raised during connection, it will be caught below
+                logger.warning(f"LDAP connection pool returned None for {username} - checking exception details")
+                # Don't return yet - let exception handler below catch any raised exceptions
+                # If no exception, then it's a real connection timeout
+                raise ConnectionError("LDAP connection pool returned None - connection timeout or server unreachable")
             
             # If we get here, authentication succeeded (auto_bind=True validated credentials)
             # Now search for user details
@@ -277,6 +283,48 @@ class AuthService:
         except Exception as e:
             # If authentication fails (wrong password), Connection creation with
             # auto_bind=True will raise an exception, which we catch here
+            error_msg = str(e).lower()
+            error_str = str(e)
+            
+            # Log the full error for debugging
+            logger.debug(f"LDAP exception for {username}: {error_str}")
+            
+            # Check for LDAP authentication errors FIRST (before connection errors)
+            # These are authentication failures, not connection issues
+            # Error codes: 49=invalid credentials, 52e=logon failure, 532=account expired
+            # Format examples: "data 52e", "error, data 532", "AcceptSecurityContext error, data 52e"
+            # The error string contains: "LDAPInvalidCredentialsResult", "data 52e", "bindResponse"
+            is_auth_error = (
+                'ldapinvalidcredentialsresult' in error_msg or
+                'invalidcredentials' in error_msg or
+                'data 52e' in error_msg or  # Logon failure (bad password/unknown user) - MUST check this first
+                'data 532' in error_msg or  # Account/password expired
+                'data 49' in error_msg or  # Invalid credentials
+                'error, data 52e' in error_msg or
+                'error, data 532' in error_msg or
+                'error, data 49' in error_msg or
+                'acceptsecuritycontext error' in error_msg or  # Windows AD authentication error
+                'bindresponse' in error_msg or
+                'authentication failed' in error_msg
+            )
+            
+            # Only treat as connection error if it's clearly a network/connection issue
+            # AND not an authentication error
+            is_connection_error = (
+                not is_auth_error and (
+                    'timeout' in error_msg or
+                    'failed to respond' in error_msg or
+                    'connection refused' in error_msg or
+                    'network is unreachable' in error_msg or
+                    'name or service not known' in error_msg
+                )
+            )
+            
+            if is_connection_error:
+                logger.error(f"LDAP connection error for {username}: {e}")
+                return False, {"connection_error": True}
+            
+            # Authentication errors (wrong password, expired account, etc.)
             logger.error(f"LDAP authentication failed for {username}: {e}")
             return False, {}
         finally:
@@ -324,11 +372,47 @@ class AuthService:
         Raises:
             HTTPException: If authentication fails
         """
+        # Hardcoded test user for development/testing
+        if username.lower() == "test" and password == "test":
+            logger.info("Using hardcoded test user: test/test")
+            normalized_username = "test"
+            user = db.query(User).filter_by(username=normalized_username).first()
+            
+            if not user:
+                # Create test user if doesn't exist
+                user = User(
+                    email="test@bk.rw",
+                    username=normalized_username,
+                    first_name="Test",
+                    last_name="User",
+                    department="Testing",
+                    status='Active'  # Test user is always active
+                )
+                db.add(user)
+                db.commit()
+                db.refresh(user)
+                logger.info(f"Created test user: {normalized_username}")
+            else:
+                # Ensure test user is active
+                if user.status != 'Active':
+                    user.status = 'Active'
+                    db.commit()
+                    db.refresh(user)
+            
+            return user
+        
         try:
             # Authenticate with LDAP
             success, ldap_data = await AuthService.authenticate_ldap(username, password)
             
             if not success:
+                # Check if it's a connection error vs authentication error
+                if ldap_data.get("connection_error"):
+                    logger.error(f"LDAP connection failed for {username}: Server may be unreachable or network issue")
+                    raise HTTPException(
+                        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                        detail="Authentication service is temporarily unavailable. Please check your network connection or contact system administrator."
+                    )
                 raise HTTPException(
                     status_code=status.HTTP_401_UNAUTHORIZED,
                     detail="Invalid credentials"

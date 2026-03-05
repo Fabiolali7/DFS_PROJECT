@@ -2,15 +2,20 @@ import React, { useState, useEffect } from 'react';
 import { LoginForm } from './components/organisms/LoginForm';
 import { DashboardLayout } from './components/templates/DashboardLayout';
 import { FilterableCharts } from './components/organisms/FilterableCharts';
-import { FilterableCustomerTable, FilterableLoanTable } from './components/organisms/FilterableTable';
+import { Customer360Page } from './components/organisms/Customer360Page';
 import AdminPanel from './components/organisms/AdminPanel';
 import { useAuth } from './contexts/AuthContext';
-import { PieChart, Loader2 } from 'lucide-react';
+import { useCustomers } from './hooks';
+import { Loader2 } from 'lucide-react';
 
 const App: React.FC = () => {
   const { user, isLoggedIn, isLoading: authLoading, logout } = useAuth();
   const [activeTab, setActiveTab] = useState('overview');
   const [darkMode, setDarkMode] = useState(true);
+  const [overviewDateRange, setOverviewDateRange] = useState<'week' | '2week' | 'month' | 'year' | ''>('');
+
+  // Prefetch customer data to reduce wait when switching tabs
+  useCustomers({ skip: 0, limit: 5000, enabled: isLoggedIn });
 
   // Theme Effect
   useEffect(() => {
@@ -45,18 +50,30 @@ const App: React.FC = () => {
       setDarkMode={setDarkMode}
       onLogout={logout}
       user={user}
+      headerFilterComponent={
+        activeTab === 'overview' ? (
+          <div className="flex items-center gap-2">
+            <label className="text-xs text-slate-400">Date range</label>
+            <select
+              className="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-100 text-xs rounded px-2 py-1"
+              value={overviewDateRange}
+              onChange={(e) => setOverviewDateRange(e.target.value as any)}
+            >
+              <option value="">All</option>
+              <option value="week">Last 7 days</option>
+              <option value="2week">Last 14 days</option>
+              <option value="month">Last 1 month</option>
+              <option value="year">Last 1 year</option>
+            </select>
+          </div>
+        ) : undefined
+      }
     >
       <>
-        {activeTab === 'overview' && <FilterableCharts />}
-        {activeTab === 'customers' && <FilterableCustomerTable />}
-        {activeTab === 'loans' && <FilterableLoanTable />}
-        {activeTab === 'analytics' && (
-          <div className="flex flex-col items-center justify-center h-96 text-slate-400 bg-white dark:bg-slate-800 rounded-xl border border-dashed border-slate-300 dark:border-slate-700">
-            <PieChart size={64} className="mb-4 opacity-50" />
-            <h3 className="text-xl font-bold mb-2">Advanced Analytics</h3>
-            <p>Predictive models and cohort analysis module coming soon.</p>
-          </div>
+        {activeTab === 'overview' && (
+          <FilterableCharts dateRange={overviewDateRange} />
         )}
+        {activeTab === 'customer360' && <Customer360Page />}
         {activeTab === 'admin' && user?.role?.toLowerCase() === 'admin' && (
           <AdminPanel currentUserRole={user.role} />
         )}
